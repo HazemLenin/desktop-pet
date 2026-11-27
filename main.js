@@ -9,12 +9,17 @@ const CHARACTERS = [
 ];
 const CHOICES = [...CHARACTERS.map(c => ({ ids: [c.id], label: c.label })), { ids: CHARACTERS.map(c => c.id), label: 'Both' }];
 
+// Set per friend by tools/package.js; absent when running from source.
+let friend = null;
+try { friend = require('./friend.json'); } catch {}
+const defaults = friend ? [friend.id] : CHARACTERS.map(c => c.id);
+
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
-let settings = { characters: CHARACTERS.map(c => c.id) };
+let settings = { characters: defaults };
 try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch {} // first run: defaults
 // Drop ids that no longer exist (e.g. old 'pet1'/'pet2'); fall back to everyone.
 settings.characters = settings.characters.filter(id => CHARACTERS.some(c => c.id === id));
-if (!settings.characters.length) settings.characters = CHARACTERS.map(c => c.id);
+if (!settings.characters.length) settings.characters = defaults;
 
 let win, tray;
 
@@ -53,6 +58,6 @@ app.whenReady().then(() => {
 
   // No taskbar entry, so settings and quit live in the tray.
   tray = new Tray(path.join(__dirname, 'assets/tray.png'));
-  tray.setToolTip('Desktop Pet');
+  tray.setToolTip(friend ? friend.name : 'Desktop Pet');
   buildTrayMenu();
 });
