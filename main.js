@@ -19,7 +19,7 @@ let settings = { characters: defaults };
 try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch {} // first run: defaults
 // Drop ids that no longer exist (e.g. old 'pet1'/'pet2'); fall back to everyone.
 settings.characters = settings.characters.filter(id => CHARACTERS.some(c => c.id === id));
-if (!settings.characters.length) settings.characters = defaults;
+if (!settings.characters.length || friend) settings.characters = defaults; // friend builds are locked to their own character
 
 let win, tray;
 
@@ -33,10 +33,10 @@ function setCharacters(ids) {
 function buildTrayMenu() {
   const current = settings.characters.join();
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Character', submenu: CHOICES.map(c => ({
+    ...friend ? [] : [{ label: 'Character', submenu: CHOICES.map(c => ({
       label: c.label, type: 'radio', checked: c.ids.join() === current, click: () => setCharacters(c.ids),
     })) },
-    { type: 'separator' },
+    { type: 'separator' }],
     { label: 'Quit', click: () => app.quit() },
   ]));
 }
