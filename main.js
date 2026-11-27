@@ -2,16 +2,19 @@ const { app, BrowserWindow, screen, Tray, Menu, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-const H = 210; // tall enough for the 3x sprites (66 art px * 3) plus the bob
+const H = 172; // 170px sprite frame + 2px for the idle bob
 const CHARACTERS = [
-  { id: 'pet1', label: 'Jailan' },
-  { id: 'pet2', label: 'Alaa' },
+  { id: 'jailan', label: 'Jailan' },
+  { id: 'alaa', label: 'Alaa' },
 ];
 const CHOICES = [...CHARACTERS.map(c => ({ ids: [c.id], label: c.label })), { ids: CHARACTERS.map(c => c.id), label: 'Both' }];
 
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 let settings = { characters: CHARACTERS.map(c => c.id) };
 try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch {} // first run: defaults
+// Drop ids that no longer exist (e.g. old 'pet1'/'pet2'); fall back to everyone.
+settings.characters = settings.characters.filter(id => CHARACTERS.some(c => c.id === id));
+if (!settings.characters.length) settings.characters = CHARACTERS.map(c => c.id);
 
 let win, tray;
 
@@ -49,7 +52,7 @@ app.whenReady().then(() => {
   ipcMain.handle('get-characters', () => settings.characters);
 
   // No taskbar entry, so settings and quit live in the tray.
-  tray = new Tray(path.join(__dirname, 'assets/pet1.png'));
+  tray = new Tray(path.join(__dirname, 'assets/tray.png'));
   tray.setToolTip('Desktop Pet');
   buildTrayMenu();
 });

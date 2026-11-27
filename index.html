@@ -4,22 +4,23 @@
 <meta charset="utf-8">
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-  img { position: absolute; bottom: 3px; image-rendering: pixelated; /* hard pixel edges when scaled */ }
+  .pet { position: absolute; bottom: 2px; width: 170px; height: 170px; image-rendering: pixelated; /* hard pixel edges when scaled */ }
 </style>
 </head>
 <body>
 <script>
-const SCALE = 3;                 // screen px per art px
-const SPEED = 45;                // walk speed, screen px per second
-const STEP_MS = 160;             // one footstep (bob up/down)
-const SIZES = { pet1: 31, pet2: 29 }; // sprite widths in art px
+const SCALE = 2;                 // sheets are baked at 2 screen px per art px
+const SPEED = 70;                // run speed, screen px per second
+const FRAME_MS = 115;            // one run frame; 4 frames = 2 strides
+const FRAME = 170;               // sheet frame size: [idle, run0..run3], built by tools/walk.js
+const MARGIN = 53;               // empty transparent space either side of the art in the 170px frame
 
 let pets = [];
 
 function makePet(id, x) {
-  const el = document.createElement('img');
-  el.src = `assets/${id}.png`;
-  el.width = SIZES[id] * SCALE;
+  const el = document.createElement('div');
+  el.className = 'pet';
+  el.style.backgroundImage = `url(assets/characters/${id}-sheet.png)`;
   document.body.appendChild(el);
   return { id, el, x, target: x, idleUntil: 0, facingRight: false };
 }
@@ -27,7 +28,7 @@ function makePet(id, x) {
 function setCharacters(ids) {
   pets.forEach(p => p.el.remove());
   const w = innerWidth;
-  pets = ids.map((id, i) => makePet(id, w - 300 + i * 110));
+  pets = ids.map((id, i) => makePet(id, w - 200 + i * 73));
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -37,7 +38,7 @@ function tick(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   for (const p of pets) {
-    const w = p.el.width;
+    const w = FRAME;
     const walking = now >= p.idleUntil && Math.abs(p.target - p.x) > 1;
     if (walking) {
       const dir = Math.sign(p.target - p.x);
@@ -45,13 +46,15 @@ function tick(now) {
       p.x += dir * Math.min(SPEED * dt, Math.abs(p.target - p.x));
       if (Math.abs(p.target - p.x) <= 1) p.idleUntil = now + rand(2000, 6000); // arrived: rest a bit
     } else if (now >= p.idleUntil) {
-      p.target = rand(0, innerWidth - w); // rested: pick somewhere new
+      p.target = rand(-MARGIN, innerWidth - w + MARGIN); // rested: pick somewhere new
     }
-    // walk: quick footstep bob; idle: slow breathing bob. Both move by exactly one art pixel.
-    const bob = walking ? Math.floor(now / STEP_MS) % 2 : Math.floor(now / 600) % 2;
+    // walk: sheet frames carry the step and bob; idle: frame 0 with a slow one-art-pixel breathing bob.
+    const frame = walking ? 1 + Math.floor(now / FRAME_MS) % 4 : 0;
+    const bob = walking ? 0 : Math.floor(now / 600) % 2;
+    p.el.style.backgroundPosition = `${-frame * FRAME}px 0`;
     const snap = Math.round(p.x / SCALE) * SCALE; // stay on the art-pixel grid so pixels stay crisp
     // Sprites face left; mirror when heading right.
-    p.el.style.transform = `translate(${snap}px, ${walking ? -bob * SCALE : bob * SCALE}px) scaleX(${p.facingRight ? -1 : 1})`;
+    p.el.style.transform = `translate(${snap}px, ${bob * SCALE}px) scaleX(${p.facingRight ? -1 : 1})`;
   }
   requestAnimationFrame(tick);
 }
