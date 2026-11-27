@@ -2,7 +2,7 @@ const { app, BrowserWindow, screen, Tray, Menu, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-const H = 172; // 170px sprite frame + 2px for the idle bob
+const H = 140; // 144px sprite frame minus the empty rows below the feet (see index.html)
 const CHARACTERS = [
   { id: 'jailan', label: 'Jailan' },
   { id: 'alaa', label: 'Alaa' },

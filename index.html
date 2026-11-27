@@ -4,23 +4,23 @@
 <meta charset="utf-8">
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-  .pet { position: absolute; bottom: 2px; width: 170px; height: 170px; image-rendering: pixelated; /* hard pixel edges when scaled */ }
+  .pet { position: absolute; bottom: -6px; /* sheets have ~7px empty below the feet */ width: 104px; height: 144px; background-size: auto 144px; image-rendering: pixelated; /* hard pixel edges when scaled */ }
 </style>
 </head>
 <body>
 <script>
-const SCALE = 2;                 // sheets are baked at 2 screen px per art px
+const SCALE = 2;                 // screen px per art px (sheets are baked at 3, shown at 2/3 size)
 const SPEED = 70;                // run speed, screen px per second
-const FRAME_MS = 115;            // one run frame; 4 frames = 2 strides
-const FRAME = 170;               // sheet frame size: [idle, run0..run3], built by tools/walk.js
-const MARGIN = 53;               // empty transparent space either side of the art in the 170px frame
+const FRAMES = 8;                // frames per sheet (idle and run)
+const RUN_MS = 90, IDLE_MS = 160; // time per frame
+const FRAME = 104;               // displayed frame width: 156px sheet frame * 2/3
+const MARGIN = 20;               // empty transparent space either side of the art in a frame
 
 let pets = [];
 
 function makePet(id, x) {
   const el = document.createElement('div');
   el.className = 'pet';
-  el.style.backgroundImage = `url(assets/characters/${id}-sheet.png)`;
   document.body.appendChild(el);
   return { id, el, x, target: x, idleUntil: 0, facingRight: false };
 }
@@ -28,7 +28,7 @@ function makePet(id, x) {
 function setCharacters(ids) {
   pets.forEach(p => p.el.remove());
   const w = innerWidth;
-  pets = ids.map((id, i) => makePet(id, w - 200 + i * 73));
+  pets = ids.map((id, i) => makePet(id, w - 160 + i * 60));
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -48,13 +48,13 @@ function tick(now) {
     } else if (now >= p.idleUntil) {
       p.target = rand(-MARGIN, innerWidth - w + MARGIN); // rested: pick somewhere new
     }
-    // walk: sheet frames carry the step and bob; idle: frame 0 with a slow one-art-pixel breathing bob.
-    const frame = walking ? 1 + Math.floor(now / FRAME_MS) % 4 : 0;
-    const bob = walking ? 0 : Math.floor(now / 600) % 2;
+    const sheet = `url(assets/characters/${p.id}-sheet-${walking ? 'run' : 'idle'}.png)`;
+    if (p.sheet !== sheet) p.el.style.backgroundImage = p.sheet = sheet;
+    const frame = Math.floor(now / (walking ? RUN_MS : IDLE_MS)) % FRAMES;
     p.el.style.backgroundPosition = `${-frame * FRAME}px 0`;
     const snap = Math.round(p.x / SCALE) * SCALE; // stay on the art-pixel grid so pixels stay crisp
     // Sprites face left; mirror when heading right.
-    p.el.style.transform = `translate(${snap}px, ${bob * SCALE}px) scaleX(${p.facingRight ? -1 : 1})`;
+    p.el.style.transform = `translate(${snap}px, 0) scaleX(${p.facingRight ? -1 : 1})`;
   }
   requestAnimationFrame(tick);
 }
