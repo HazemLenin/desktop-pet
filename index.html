@@ -1,0 +1,63 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  img { position: absolute; bottom: 3px; image-rendering: pixelated; /* hard pixel edges when scaled */ }
+</style>
+</head>
+<body>
+<script>
+const SCALE = 3;                 // screen px per art px
+const SPEED = 45;                // walk speed, screen px per second
+const STEP_MS = 160;             // one footstep (bob up/down)
+const SIZES = { pet1: 31, pet2: 29 }; // sprite widths in art px
+
+let pets = [];
+
+function makePet(id, x) {
+  const el = document.createElement('img');
+  el.src = `assets/${id}.png`;
+  el.width = SIZES[id] * SCALE;
+  document.body.appendChild(el);
+  return { id, el, x, target: x, idleUntil: 0, facingRight: false };
+}
+
+function setCharacters(ids) {
+  pets.forEach(p => p.el.remove());
+  const w = innerWidth;
+  pets = ids.map((id, i) => makePet(id, w - 300 + i * 110));
+}
+
+const rand = (a, b) => a + Math.random() * (b - a);
+
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  for (const p of pets) {
+    const w = p.el.width;
+    const walking = now >= p.idleUntil && Math.abs(p.target - p.x) > 1;
+    if (walking) {
+      const dir = Math.sign(p.target - p.x);
+      p.facingRight = dir > 0;
+      p.x += dir * Math.min(SPEED * dt, Math.abs(p.target - p.x));
+      if (Math.abs(p.target - p.x) <= 1) p.idleUntil = now + rand(2000, 6000); // arrived: rest a bit
+    } else if (now >= p.idleUntil) {
+      p.target = rand(0, innerWidth - w); // rested: pick somewhere new
+    }
+    // walk: quick footstep bob; idle: slow breathing bob. Both move by exactly one art pixel.
+    const bob = walking ? Math.floor(now / STEP_MS) % 2 : Math.floor(now / 600) % 2;
+    const snap = Math.round(p.x / SCALE) * SCALE; // stay on the art-pixel grid so pixels stay crisp
+    // Sprites face left; mirror when heading right.
+    p.el.style.transform = `translate(${snap}px, ${walking ? -bob * SCALE : bob * SCALE}px) scaleX(${p.facingRight ? -1 : 1})`;
+  }
+  requestAnimationFrame(tick);
+}
+
+pet.getCharacters().then(ids => { setCharacters(ids); requestAnimationFrame(tick); });
+pet.onCharacters(setCharacters);
+</script>
+</body>
+</html>

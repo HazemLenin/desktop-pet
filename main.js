@@ -1,0 +1,55 @@
+const { app, BrowserWindow, screen, Tray, Menu, ipcMain } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const H = 210; // tall enough for the 3x sprites (66 art px * 3) plus the bob
+const CHARACTERS = [
+  { id: 'pet1', label: 'Jailan' },
+  { id: 'pet2', label: 'Alaa' },
+];
+const CHOICES = [...CHARACTERS.map(c => ({ ids: [c.id], label: c.label })), { ids: CHARACTERS.map(c => c.id), label: 'Both' }];
+
+const settingsFile = path.join(app.getPath('userData'), 'settings.json');
+let settings = { characters: CHARACTERS.map(c => c.id) };
+try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch {} // first run: defaults
+
+let win, tray;
+
+function setCharacters(ids) {
+  settings.characters = ids;
+  fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2));
+  win.webContents.send('characters', ids);
+  buildTrayMenu();
+}
+
+function buildTrayMenu() {
+  const current = settings.characters.join();
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Character', submenu: CHOICES.map(c => ({
+      label: c.label, type: 'radio', checked: c.ids.join() === current, click: () => setCharacters(c.ids),
+    })) },
+    { type: 'separator' },
+    { label: 'Quit', click: () => app.quit() },
+  ]));
+}
+
+app.whenReady().then(() => {
+  // workArea excludes the taskbar, so its bottom edge is the top of the taskbar.
+  const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
+  win = new BrowserWindow({
+    x, y: y + height - H, width, height: H,
+    transparent: true, frame: false, resizable: false, hasShadow: false,
+    alwaysOnTop: true, skipTaskbar: true, focusable: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver'); // stay above the taskbar's z-order
+  win.setIgnoreMouseEvents(true); // window spans the screen width; let clicks reach what's behind
+  win.loadFile('index.html');
+
+  ipcMain.handle('get-characters', () => settings.characters);
+
+  // No taskbar entry, so settings and quit live in the tray.
+  tray = new Tray(path.join(__dirname, 'assets/pet1.png'));
+  tray.setToolTip('Desktop Pet');
+  buildTrayMenu();
+});
