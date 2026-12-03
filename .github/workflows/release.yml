@@ -1,0 +1,30 @@
+# Push a tag like v1.2.0 -> builds both friend exes on Windows and attaches them to a GitHub Release.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: # manual run from the Actions tab: builds and keeps the exes as a downloadable artifact
+
+permissions:
+  contents: write # needed to create the release
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exes
+          path: dist/*.exe
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true
