@@ -5,9 +5,12 @@
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
   .pet { position: absolute; bottom: -6px; /* sheets have ~7px empty below the feet */ width: 104px; height: 144px; background-size: auto 144px; image-rendering: pixelated; /* hard pixel edges when scaled */ }
+  .matcha { position: absolute; top: 0; width: 64px; height: 64px; image-rendering: pixelated; }
+  #hud { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); display: none; image-rendering: pixelated; }
 </style>
 </head>
 <body>
+<canvas id="hud" width="360" height="76"></canvas>
 <script>
 const SCALE = 2;                 // screen px per art px (sheets are baked at 3, shown at 2/3 size)
 const SPEED = 70;                // run speed, screen px per second
@@ -15,17 +18,123 @@ const FRAMES = 8;                // frames per sheet (idle and run)
 const RUN_MS = 90, IDLE_MS = 160; // time per frame
 const FRAME = 104;               // displayed frame width: 156px sheet frame * 2/3
 const MARGIN = 20;               // empty transparent space either side of the art in a frame
+const CAMERA_FRAMES = 14, CAMERA_MS = 140; // camera sheet plays once per photo
+const CAMERA_CHANCE = 0.3;       // chance of snapping a photo each time the pet stops
+
+// Catch-the-matcha game
+const DROP_SPEED = 160;          // starting fall speed, px per second
+const SPEEDUP = 1.08;            // fall speed multiplier per catch
+const LIVES = 3;
+const MATCHA = 64;               // matcha size on screen
+// Chunky 5x7 arcade pixel font: '#' = pixel. Only the glyphs the HUD uses.
+const FONT = {
+  0: ['.###.', '##.##', '##.##', '##.##', '##.##', '##.##', '.###.'],
+  1: ['.##..', '###..', '.##..', '.##..', '.##..', '.##..', '####.'],
+  2: ['.###.', '##.##', '...##', '..##.', '.##..', '##...', '#####'],
+  3: ['####.', '...##', '...##', '.###.', '...##', '...##', '####.'],
+  4: ['..###', '.####', '##.##', '##.##', '#####', '...##', '...##'],
+  5: ['#####', '##...', '####.', '...##', '...##', '##.##', '.###.'],
+  6: ['.###.', '##...', '####.', '##.##', '##.##', '##.##', '.###.'],
+  7: ['#####', '...##', '..##.', '..##.', '.##..', '.##..', '.##..'],
+  8: ['.###.', '##.##', '##.##', '.###.', '##.##', '##.##', '.###.'],
+  9: ['.###.', '##.##', '##.##', '.####', '...##', '...##', '.###.'],
+  S: ['.####', '##...', '##...', '.###.', '...##', '...##', '####.'],
+  C: ['.####', '##...', '##...', '##...', '##...', '##...', '.####'],
+  O: ['.###.', '##.##', '##.##', '##.##', '##.##', '##.##', '.###.'],
+  R: ['####.', '##.##', '##.##', '####.', '##.##', '##.##', '##.##'],
+  E: ['#####', '##...', '##...', '####.', '##...', '##...', '#####'],
+};
+const hud = document.getElementById('hud'), ctx = hud.getContext('2d');
+const matchaImg = new Image();
+matchaImg.src = 'assets/characters/matcha.png';
 
 let pets = [];
+let game = null;
+let mouseX = innerWidth / 2, hovering = false;
 
 function makePet(id, x) {
   const el = document.createElement('div');
   el.className = 'pet';
   document.body.appendChild(el);
-  return { id, el, x, target: x, idleUntil: 0, facingRight: false };
+  const p = { id, el, x, target: x, idleUntil: 0, facingRight: false, cameraStart: -Infinity };
+  el.addEventListener('dblclick', () => game ? (game.pet === p && endGame()) : startGame(p));
+  return p;
+}
+
+// Window ignores the mouse except over a pet, so double-clicks reach pets and everything else reaches the desktop.
+document.addEventListener('mousemove', e => {
+  mouseX = e.clientX;
+  if (game) return;
+  const over = pets.some(p => {
+    const r = p.el.getBoundingClientRect();
+    return e.clientX >= r.left + MARGIN && e.clientX <= r.right - MARGIN && e.clientY >= r.top;
+  });
+  if (over !== hovering) pet.setIgnore(!(hovering = over));
+});
+
+function startGame(p) {
+  game = { pet: p, items: [], score: 0, lives: LIVES, speed: DROP_SPEED, nextDrop: 0, overAt: 0 };
+  hovering = false;
+  pet.setGame(true);
+  hud.style.display = 'block';
+}
+
+function endGame() {
+  game.items.forEach(it => it.el.remove());
+  game.pet.target = game.pet.x;
+  game = null;
+  hud.style.display = 'none';
+  pet.setGame(false);
+}
+
+function drawText(text, x, y, px) {
+  for (const [color, off] of [['#000', px / 2], ['#fff', 0]]) { // black drop shadow, then white
+    ctx.fillStyle = color;
+    [...text].forEach((ch, i) => FONT[ch].forEach((row, r) => [...row].forEach((c, k) => {
+      if (c === '#') ctx.fillRect(x + (i * 6 + k) * px + off, y + r * px + off, px, px);
+    })));
+  }
+}
+
+function drawHud(now) {
+  ctx.clearRect(0, 0, hud.width, hud.height);
+  if (game.overAt && Math.floor((now - game.overAt) / 300) % 2) return; // blink the final score
+  drawText('SCORE', 0, 0, 4);
+  drawText(String(game.score).padStart(6, '0'), 0, 36, 5);
+  ctx.imageSmoothingEnabled = false;
+  for (let i = 0; i < game.lives; i++) ctx.drawImage(matchaImg, hud.width - (i + 1) * 44, 20, 44, 44);
+}
+
+function tickGame(now, dt) {
+  const g = game, p = g.pet, h = innerHeight;
+  if (!g.overAt && now >= g.nextDrop) {
+    const el = document.createElement('img');
+    el.className = 'matcha';
+    el.src = matchaImg.src;
+    document.body.appendChild(el);
+    g.items.push({ el, x: rand(0, innerWidth - MATCHA), y: -MATCHA });
+    g.nextDrop = now + Math.max(350, 1400 * DROP_SPEED / g.speed); // drops come faster as speed rises
+  }
+  const left = p.x + MARGIN, right = p.x + FRAME - MARGIN; // the art, not the transparent frame
+  g.items = g.items.filter(it => {
+    it.y += g.speed * dt;
+    const cx = it.x + MATCHA / 2, bottom = it.y + MATCHA;
+    if (!g.overAt && bottom >= h - 110 && bottom <= h - 40 && cx >= left && cx <= right) { // caught near the head/hands
+      g.score++;
+      g.speed *= SPEEDUP;
+    } else if (it.y < h) {
+      it.el.style.transform = `translate(${Math.round(it.x)}px, ${Math.round(it.y)}px)`;
+      return true;
+    } else if (!g.overAt && --g.lives === 0) g.overAt = now;
+    it.el.remove();
+    return false;
+  });
+  drawHud(now);
+  if (g.overAt && now - g.overAt > 3000) endGame();
 }
 
 function setCharacters(ids) {
+  if (game) endGame();
   pets.forEach(p => p.el.remove());
   const w = innerWidth;
   pets = ids.map((id, i) => makePet(id, w - 160 + i * 60));
@@ -37,20 +146,33 @@ let last = performance.now();
 function tick(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  if (game) tickGame(now, dt);
   for (const p of pets) {
     const w = FRAME;
-    const walking = now >= p.idleUntil && Math.abs(p.target - p.x) > 1;
-    if (walking) {
+    const playing = game && game.pet === p;
+    if (playing) { p.target = Math.max(-MARGIN, Math.min(innerWidth - w + MARGIN, mouseX - w / 2)); p.idleUntil = 0; p.cameraStart = -Infinity; }
+    const walking = (playing || now >= p.idleUntil) && Math.abs(p.target - p.x) > 1;
+    if (playing) {
+      if (walking) { p.facingRight = p.target > p.x; p.x = p.target; } // snap straight to the mouse
+    } else if (walking) {
       const dir = Math.sign(p.target - p.x);
       p.facingRight = dir > 0;
       p.x += dir * Math.min(SPEED * dt, Math.abs(p.target - p.x));
-      if (Math.abs(p.target - p.x) <= 1) p.idleUntil = now + rand(2000, 6000); // arrived: rest a bit
+      if (Math.abs(p.target - p.x) <= 1) { // arrived: rest a bit, maybe take a photo
+        p.idleUntil = now + rand(2000, 6000);
+        if (Math.random() < CAMERA_CHANCE) {
+          p.cameraStart = now;
+          p.idleUntil = Math.max(p.idleUntil, now + CAMERA_FRAMES * CAMERA_MS + 500);
+        }
+      }
     } else if (now >= p.idleUntil) {
       p.target = rand(-MARGIN, innerWidth - w + MARGIN); // rested: pick somewhere new
     }
-    const sheet = `url(assets/characters/${p.id}-sheet-${walking ? 'run' : 'idle'}.png)`;
+    const camT = now - p.cameraStart;
+    const snapping = !walking && camT < CAMERA_FRAMES * CAMERA_MS;
+    const sheet = `url(assets/characters/${p.id}-sheet-${snapping ? 'camera' : walking ? 'run' : 'idle'}.png)`;
     if (p.sheet !== sheet) p.el.style.backgroundImage = p.sheet = sheet;
-    const frame = Math.floor(now / (walking ? RUN_MS : IDLE_MS)) % FRAMES;
+    const frame = snapping ? Math.floor(camT / CAMERA_MS) : Math.floor(now / (walking ? RUN_MS : IDLE_MS)) % FRAMES;
     p.el.style.backgroundPosition = `${-frame * FRAME}px 0`;
     const snap = Math.round(p.x / SCALE) * SCALE; // stay on the art-pixel grid so pixels stay crisp
     // Sprites face left; mirror when heading right.

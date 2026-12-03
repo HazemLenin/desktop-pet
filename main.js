@@ -51,10 +51,17 @@ app.whenReady().then(() => {
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   win.setAlwaysOnTop(true, 'screen-saver'); // stay above the taskbar's z-order
-  win.setIgnoreMouseEvents(true); // window spans the screen width; let clicks reach what's behind
+  // Window spans the screen width; let clicks reach what's behind, but forward moves so the page can tell when a pet is hovered.
+  win.setIgnoreMouseEvents(true, { forward: true });
   win.loadFile('index.html');
 
   ipcMain.handle('get-characters', () => settings.characters);
+  ipcMain.on('set-ignore', (_e, ignore) => win.setIgnoreMouseEvents(ignore, { forward: true }));
+  // Game mode: grow to the full work area so matcha can fall from the top, and take the mouse.
+  ipcMain.on('set-game', (_e, on) => {
+    win.setBounds(on ? { x, y, width, height } : { x, y: y + height - H, width, height: H });
+    win.setIgnoreMouseEvents(!on, { forward: true });
+  });
 
   // No taskbar entry, so settings and quit live in the tray.
   tray = new Tray(path.join(__dirname, 'assets/tray.png'));
